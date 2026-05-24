@@ -30,10 +30,9 @@ export class Game {
   private callbacks: GameCallbacks;
   private unsubscribers: Array<() => void> = [];
   private moveTimer = 0;
-  private isDead = false;
   private remoteObjects: THREE.Object3D[] = [];
 
-  constructor(canvas: HTMLCanvasElement, roomId: string, myName: string, callbacks: GameCallbacks) {
+  constructor(canvas: HTMLCanvasElement, roomId: string, _myName: string, callbacks: GameCallbacks) {
     this.roomId = roomId;
     this.callbacks = callbacks;
 
@@ -46,8 +45,8 @@ export class Game {
     this.renderer.toneMappingExposure = 0.8;
 
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(0x020209);
-    this.scene.fog = new THREE.FogExp2(0x020209, 0.012);
+    this.scene.background = new THREE.Color(0x010108);
+    this.scene.fog = new THREE.FogExp2(0x010108, 0.013);
 
     this.setupLights();
     const objects = buildArena(this.scene);
@@ -68,10 +67,10 @@ export class Game {
   }
 
   private setupLights(): void {
-    const ambient = new THREE.AmbientLight(0x111133, 0.6);
+    const ambient = new THREE.AmbientLight(0x080820, 0.8);
     this.scene.add(ambient);
 
-    const sun = new THREE.DirectionalLight(0x4466ff, 0.8);
+    const sun = new THREE.DirectionalLight(0x3355ff, 1.0);
     sun.position.set(10, 30, 10);
     sun.castShadow = true;
     sun.shadow.mapSize.set(2048, 2048);
@@ -84,11 +83,11 @@ export class Game {
     sun.shadow.bias = -0.001;
     this.scene.add(sun);
 
-    const fill = new THREE.DirectionalLight(0xff0066, 0.3);
+    const fill = new THREE.DirectionalLight(0xff0055, 0.4);
     fill.position.set(-10, 5, -10);
     this.scene.add(fill);
 
-    const hemisphere = new THREE.HemisphereLight(0x0033ff, 0x000011, 0.4);
+    const hemisphere = new THREE.HemisphereLight(0x0022ff, 0x000008, 0.5);
     this.scene.add(hemisphere);
   }
 
@@ -120,10 +119,9 @@ export class Game {
       victimName: string;
       scores: any[];
     }>("player_killed", ({ killerName, victimId, victimName, scores }) => {
-      this.callbacks.onKillFeed(`${killerName} eliminated ${victimName}`);
+      this.callbacks.onKillFeed(`${killerName} ✕ ${victimName}`);
       this.callbacks.onScoreUpdate(scores);
       if (victimId === network.id) {
-        this.isDead = true;
         this.player.alive = false;
         this.callbacks.onDeath();
         this.player.unlock();
@@ -134,7 +132,6 @@ export class Game {
       "player_respawned",
       ({ playerId, x, y, z }) => {
         if (playerId === network.id) {
-          this.isDead = false;
           this.player.alive = true;
           this.player.health = 100;
           this.player.setPosition(x, y, z);
@@ -173,23 +170,38 @@ export class Game {
     canvas.addEventListener("mousedown", (e) => {
       if (!this.player.isLocked() || !this.player.alive) return;
       if (e.button !== 0) return;
-
-      const now = performance.now();
-      if (now - this.lastShot < SHOOT_COOLDOWN) return;
-      this.lastShot = now;
-
-      const { targetId, hitPoint, laserEnd } = this.player.shoot(this.scene, this.remoteObjects);
-
-      const from = this.player.camera.position.clone();
-      this.effects.fireLaser(from, laserEnd);
-      if (hitPoint) this.effects.hitEffect(hitPoint);
-
-      network.sendShoot(
-        this.roomId,
-        targetId,
-        hitPoint ? { x: hitPoint.x, y: hitPoint.y, z: hitPoint.z } : undefined
-      );
+      this.doShoot();
     });
+  }
+
+  doShoot(): void {
+    if (!this.player.alive) return;
+    const now = performance.now();
+    if (now - this.lastShot < SHOOT_COOLDOWN) return;
+    this.lastShot = now;
+
+    const { targetId, hitPoint, laserEnd } = this.player.shoot(this.scene, this.remoteObjects);
+    const from = this.player.camera.position.clone();
+    this.effects.fireLaser(from, laserEnd);
+    if (hitPoint) this.effects.hitEffect(hitPoint);
+
+    network.sendShoot(
+      this.roomId,
+      targetId,
+      hitPoint ? { x: hitPoint.x, y: hitPoint.y, z: hitPoint.z } : undefined
+    );
+  }
+
+  setMobileMove(x: number, z: number): void {
+    this.player.setMobileMove(x, z);
+  }
+
+  applyMobileLook(dx: number, dy: number): void {
+    this.player.applyMobileLook(dx, dy);
+  }
+
+  triggerJump(): void {
+    this.player.triggerJump();
   }
 
   private updateRemoteObjects(): void {

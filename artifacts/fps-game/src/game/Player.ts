@@ -5,6 +5,7 @@ const PLAYER_SPEED = 12;
 const JUMP_FORCE = 8;
 const GRAVITY = -20;
 const SENSITIVITY = 0.002;
+const MOBILE_LOOK_SENSITIVITY = 0.004;
 
 export class LocalPlayer {
   camera: THREE.PerspectiveCamera;
@@ -13,7 +14,6 @@ export class LocalPlayer {
   private keys: Set<string> = new Set();
   private euler: THREE.Euler = new THREE.Euler(0, 0, 0, "YXZ");
   private locked = false;
-  private container: HTMLElement;
   private canvas: HTMLCanvasElement;
 
   public health = 100;
@@ -21,12 +21,13 @@ export class LocalPlayer {
 
   private onLockChange: (() => void) | null = null;
 
-  constructor(container: HTMLElement, canvas: HTMLCanvasElement) {
-    this.container = container;
+  private mobileMove: { x: number; z: number } = { x: 0, z: 0 };
+  private pendingJump = false;
+
+  constructor(_container: HTMLElement, canvas: HTMLCanvasElement) {
     this.canvas = canvas;
     this.camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 500);
     this.camera.position.set(0, PLAYER_HEIGHT, 0);
-
     this.setupControls();
   }
 
@@ -79,6 +80,24 @@ export class LocalPlayer {
     this.velocity.set(0, 0, 0);
   }
 
+  setMobileMove(x: number, z: number): void {
+    this.mobileMove.x = x;
+    this.mobileMove.z = z;
+  }
+
+  applyMobileLook(dx: number, dy: number): void {
+    if (!this.alive) return;
+    this.euler.setFromQuaternion(this.camera.quaternion);
+    this.euler.y -= dx * MOBILE_LOOK_SENSITIVITY;
+    this.euler.x -= dy * MOBILE_LOOK_SENSITIVITY;
+    this.euler.x = Math.max(-Math.PI / 2 + 0.01, Math.min(Math.PI / 2 - 0.01, this.euler.x));
+    this.camera.quaternion.setFromEuler(this.euler);
+  }
+
+  triggerJump(): void {
+    this.pendingJump = true;
+  }
+
   get rotY(): number {
     this.euler.setFromQuaternion(this.camera.quaternion);
     return this.euler.y;
@@ -105,12 +124,19 @@ export class LocalPlayer {
     if (this.keys.has("KeyA") || this.keys.has("ArrowLeft")) dir.sub(right);
     if (this.keys.has("KeyD") || this.keys.has("ArrowRight")) dir.add(right);
 
+    if (this.mobileMove.x !== 0 || this.mobileMove.z !== 0) {
+      dir.add(cameraDir.clone().multiplyScalar(-this.mobileMove.z));
+      dir.add(right.clone().multiplyScalar(this.mobileMove.x));
+    }
+
     if (dir.length() > 0) dir.normalize();
 
     this.velocity.x = dir.x * PLAYER_SPEED;
     this.velocity.z = dir.z * PLAYER_SPEED;
 
-    if ((this.keys.has("Space") || this.keys.has("KeyF")) && this.onGround) {
+    const wantJump = this.keys.has("Space") || this.keys.has("KeyF") || this.pendingJump;
+    this.pendingJump = false;
+    if (wantJump && this.onGround) {
       this.velocity.y = JUMP_FORCE;
       this.onGround = false;
     }
@@ -174,13 +200,10 @@ export class LocalPlayer {
   } {
     const raycaster = new THREE.Raycaster();
     raycaster.setFromCamera(new THREE.Vector2(0, 0), this.camera);
-
     const hits = raycaster.intersectObjects(remoteObjects, true);
-
     let laserEnd = this.camera.position.clone().add(
       this.camera.getWorldDirection(new THREE.Vector3()).multiplyScalar(80)
     );
-
     if (hits.length > 0) {
       const hit = hits[0];
       laserEnd = hit.point.clone();
@@ -192,7 +215,6 @@ export class LocalPlayer {
         obj = obj.parent;
       }
     }
-
     return { targetId: "", laserEnd };
   }
 
